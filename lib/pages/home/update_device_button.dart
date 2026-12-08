@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:racewerkconfigurator/i18n/languages.dart';
+import 'package:racewerkconfigurator/version.dart';
 import 'package:racewerkconfigurator/usb/usb_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -7,6 +9,7 @@ class UpdateDeviceWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final lang = Languages.of(context);
     final usbStatus = ref.watch(usbProvider);
 
     final firmwareData = usbStatus.maybeWhen(
@@ -31,7 +34,14 @@ class UpdateDeviceWidget extends ConsumerWidget {
           ),
         ),
         const SizedBox(width: 8.0),
-        Text(firmwareData != null ? "Connected v${firmwareData.revision}.${firmwareData.major}.${firmwareData.minor}" : "No device found"),
+        // This is the firmware of the box, not the version of this program.
+        Text(firmwareData != null
+            ? lang.boxFirmware(
+                firmwareData.major, firmwareData.minor, firmwareData.revision)
+            : lang.noDeviceFound),
+        const SizedBox(width: 16.0),
+        Text(lang.configuratorVersion(appVersion),
+            style: Theme.of(context).textTheme.bodySmall),
       ],
     );
   }

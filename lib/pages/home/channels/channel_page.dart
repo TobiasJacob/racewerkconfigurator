@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:racewerkconfigurator/data/activate_settings.dart';
+import 'package:racewerkconfigurator/data/auto_calibration.dart';
 import 'package:racewerkconfigurator/data/channel_provider.dart';
 import 'package:racewerkconfigurator/data/profile_axis.dart';
 import 'package:racewerkconfigurator/data/settings_provider.dart';
@@ -7,6 +8,7 @@ import 'package:racewerkconfigurator/dialogs/yes_no_dialog.dart';
 import 'package:racewerkconfigurator/pages/home/channel_item/editbox.dart';
 import 'package:racewerkconfigurator/pages/home/channels/chart/chart.dart';
 import 'package:racewerkconfigurator/pages/settings/settings_tile.dart';
+import 'package:racewerkconfigurator/usb/adc.dart';
 import 'package:racewerkconfigurator/usb/usb_data.dart';
 import 'package:racewerkconfigurator/usb/usb_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -23,8 +25,12 @@ class ChannelPage extends ConsumerStatefulWidget {
 class _ChannelPageState extends ConsumerState<ChannelPage> {
   bool autoUpdate = false;
   int? autoUpdateStartValue;
-  bool autoUpdateHot =
-      false; // This is used to make sure that there is a deadzone after pushing the pedal
+  // Becomes true once the pedal moved far enough from its starting position;
+  // only then are min/max written.
+  bool autoUpdateHot = false;
+  // Lowest/highest raw value seen since auto calibration was enabled.
+  int? observedLowRaw;
+  int? observedHighRaw;
 
   @override
   void initState() {
@@ -59,39 +65,28 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
             .getY(calibratedValueX)
         : null;
 
-    final rawValueConverted =
-        rawValue != null ? (rawValue * 100 ~/ 4096) : null;
+    if (autoUpdate && rawValue != null) {
+      autoUpdateStartValue ??= rawValue;
+      observedLowRaw =
+          observedLowRaw == null || rawValue < observedLowRaw! ? rawValue : observedLowRaw;
+      observedHighRaw =
+          observedHighRaw == null || rawValue > observedHighRaw! ? rawValue : observedHighRaw;
 
-    if (!autoUpdateHot &&
-        autoUpdate &&
-        rawValue != null &&
-        autoUpdateStartValue != null) {
-      if ((autoUpdateStartValue! - rawValue).abs() > 128) {
-        Future(() {
-          settingsNotifier.update(appSettings.updateChannel(
-              channelId,
-              channel.updateMinMaxValue(
-                  ((rawValue) * 100 ~/ 4096 - 1).clamp(0, 100),
-                  ((rawValue) * 100 ~/ 4096 + 1).clamp(0, 100))));
-        });
+      if (!autoUpdateHot &&
+          (autoUpdateStartValue! - rawValue).abs() >
+              autoCalibrationStartThresholdRaw) {
         autoUpdateHot = true;
       }
-    }
 
-    if (autoUpdateHot) {
-      if (rawValueConverted != null &&
-          rawValueConverted + 1 < channel.minValue) {
-        Future(() {
-          settingsNotifier.update(appSettings.updateChannel(
-              channelId, channel.updateMinValue(rawValueConverted + 1)));
-        });
-      }
-      if (rawValueConverted != null &&
-          rawValueConverted - 1 > channel.maxValue) {
-        Future(() {
-          settingsNotifier.update(appSettings.updateChannel(
-              channelId, channel.updateMaxValue(rawValueConverted - 1)));
-        });
+      if (autoUpdateHot) {
+        final range = autoCalibrationRange(observedLowRaw!, observedHighRaw!);
+        if (range.minValue != channel.minValue ||
+            range.maxValue != channel.maxValue) {
+          Future(() {
+            settingsNotifier.update(appSettings.updateChannel(channelId,
+                channel.updateMinMaxValue(range.minValue, range.maxValue)));
+          });
+        }
       }
     }
 
@@ -122,7 +117,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
                             title: lang.rawValue,
                             child: SizedBox(
                               child: Text(
-                                  "${(rawValue != null ? rawValue * 100 ~/ 4096 : lang.nSlashA).toString()}%"),
+                                  "${(rawValue != null ? rawToPercentInt(rawValue) : lang.nSlashA).toString()}%"),
                             ),
                           ),
                           SettingsTile(
@@ -159,9 +154,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
                             child: Checkbox(
                                 value: autoUpdate,
                                 onChanged: (value) {
-                                  if (value == true) {
-                                    autoUpdateStartValue = rawValue;
-                                  }
+                                  autoUpdateStartValue =
+                                      value == true ? rawValue : null;
+                                  observedLowRaw = null;
+                                  observedHighRaw = null;
                                   autoUpdateHot = false;
                                   setState(() {
                                     autoUpdate = value!;

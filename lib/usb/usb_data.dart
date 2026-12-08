@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:racewerkconfigurator/data/app_settings.dart';
+import 'package:racewerkconfigurator/usb/adc.dart';
 import 'package:racewerkconfigurator/usb/firmware_version.dart';
 
 import 'gcr_device.dart';
@@ -26,8 +27,12 @@ double parseValue(AppSettings appSettings, List<int> rawValues, int channelId) {
   }
 
   final channel = appSettings.channelSettings[channelId];
-  final val = rawValues[channelId].toDouble() * 100 / 4096;
-  final calibratedVal = (val - channel.minValue) / (channel.maxValue - channel.minValue);
+  final val = rawToPercent(rawValues[channelId]);
+  final range = channel.maxValue - channel.minValue;
+  if (range <= 0) {
+    return 0;
+  }
+  final calibratedVal = ((val - channel.minValue) / range).clamp(0.0, 1.0);
   if (channel.inverted) {
     return 1 - calibratedVal;
   }

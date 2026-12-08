@@ -207,4 +207,14 @@ class LanguageEn extends Languages {
   {
     return "Preset $index";
   }
+
+  @override
+  String get noDeviceFound => "No device found";
+
+  @override
+  String boxFirmware(int major, int minor, int revision) =>
+      "Box firmware v$major.$minor (Rev. $revision)";
+
+  @override
+  String configuratorVersion(String version) => "Configurator $version";
 }

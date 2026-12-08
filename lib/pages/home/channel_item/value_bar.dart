@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:racewerkconfigurator/data/settings_provider.dart';
 import 'package:racewerkconfigurator/i18n/languages.dart';
 import 'package:racewerkconfigurator/pages/home/channel_item/bar_painter.dart';
+import 'package:racewerkconfigurator/usb/adc.dart';
 import 'package:racewerkconfigurator/usb/usb_data.dart';
 import 'package:racewerkconfigurator/usb/usb_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -50,7 +51,7 @@ class ValueBar extends ConsumerWidget {
             width: 100,
             child: CustomPaint(
                 painter: BarPainter(
-                    margin: 2, value: (rawValue ?? 0) / 4096.0, text: '${rawValue != null ? (rawValue * 100 ~/ 4096) : lang.nSlashA}%'),
+                    margin: 2, value: ((rawValue ?? 0) / adcMax).clamp(0.0, 1.0), text: '${rawValue != null ? rawToPercentInt(rawValue) : lang.nSlashA}%'),
                 child: Container()),
           ),
         ]);

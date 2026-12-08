@@ -28,15 +28,21 @@ Stream<UsbData> realUsbProvider(ref) async* {
           }
         },
         disconnected: (disconnected) async {
+          GcrUsbHidDevice device = GcrUsbHidDevice();
           try {
-            GcrUsbHidDevice device = GcrUsbHidDevice();
             await device.open();
             final firmwareData = await device.getFirmwareInformation();
             final currentValues = await device.receiveRawADCValues();
             state = UsbData.connected(currentValues: currentValues, firmwareData: firmwareData, device: device);
-            // ignore: empty_catches
           } catch (e) {
             debugPrint("Error opening device: $e");
+            // The device may have been opened before the handshake failed.
+            // Close it, otherwise every retry leaks a HID handle and an isolate.
+            try {
+              await device.close();
+            } catch (e) {
+              debugPrint("Error closing device: $e");
+            }
           }
         },
         uninitialized: (value) {
@@ -45,7 +51,10 @@ Stream<UsbData> realUsbProvider(ref) async* {
         },
       );
       yield state;
-      await Future.delayed(const Duration(milliseconds: 20));
+      // Poll fast while connected, but do not hammer the USB enumeration
+      // (which spawns an isolate each time) while no device is present.
+      final connected = state.maybeMap(connected: (_) => true, orElse: () => false);
+      await Future.delayed(Duration(milliseconds: connected ? 20 : 500));
     }
 }
 

@@ -17,7 +17,7 @@ jobs:
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
       - run: flutter pub run build_runner build
-      - run: flutter build windows
+      - run: flutter build windows --dart-define=APP_VERSION=${{ github.ref_name }}
       - uses: vimtor/action-zip@v1
         with:
           files: build/windows/x64/runner/Release LICENSE.txt

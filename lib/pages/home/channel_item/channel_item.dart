@@ -20,9 +20,20 @@ class ChannelItem extends ConsumerStatefulWidget {
 }
 
 class _ChannelItemState extends ConsumerState<ChannelItem> {
+  final TextEditingController _usageController = TextEditingController();
+
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Refresh the label, e.g. after the language changed.
+    final usage = ref.read(settingsProvider).channelSettings[widget.channelId].usage;
+    _usageController.text = Languages.of(context).channelUsage(usage);
+  }
+
+  @override
+  void dispose() {
+    _usageController.dispose();
+    super.dispose();
   }
 
   @override
@@ -84,7 +95,7 @@ class _ChannelItemState extends ConsumerState<ChannelItem> {
                   initialSelection: channelSettings.usage,
                   requestFocusOnTap: false,
                   enableSearch: false,
-                  controller: TextEditingController(text: lang.channelUsage(channelSettings.usage)),
+                  controller: _usageController,
                 ),
               ),
             ),

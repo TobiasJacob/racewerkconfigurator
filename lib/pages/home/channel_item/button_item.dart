@@ -18,6 +18,22 @@ class ButtonItem extends ConsumerStatefulWidget {
 }
 
 class _ButtonItemState extends ConsumerState<ButtonItem> {
+  final TextEditingController _usageController = TextEditingController();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Refresh the label, e.g. after the language changed.
+    final usage = ref.read(settingsProvider).buttonSettings[widget.buttonId].usage;
+    _usageController.text = Languages.of(context).buttonUsage(usage);
+  }
+
+  @override
+  void dispose() {
+    _usageController.dispose();
+    super.dispose();
+  }
+
   // TextEditingController minController = TextEditingController();
   // TextEditingController maxController = TextEditingController();
 
@@ -109,7 +125,7 @@ class _ButtonItemState extends ConsumerState<ButtonItem> {
                   initialSelection: buttonSettings.usage,
                   requestFocusOnTap: false,
                   enableSearch: false,
-                  controller: TextEditingController(text: lang.buttonUsage(buttonSettings.usage)),
+                  controller: _usageController,
                 ),
               ),
             ),

@@ -78,4 +78,9 @@ abstract class Languages {
 
   // Profile Axis
   String preset(int index);
+
+  // Device status
+  String get noDeviceFound;
+  String boxFirmware(int major, int minor, int revision);
+  String configuratorVersion(String version);
 }

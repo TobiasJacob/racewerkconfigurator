@@ -2,10 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:racewerkconfigurator/data/app_settings.dart';
-
-int to4095(int value) {
-  return (value * 4095 / 100).round().clamp(0, 4095);
-}
+import 'package:racewerkconfigurator/usb/adc.dart';
 
 /// Serializes the current configuration of the device into a buffer.
 Uint8List serializeConfig(AppSettings appSettings) {
@@ -33,8 +30,8 @@ Uint8List serializeConfig(AppSettings appSettings) {
     } else {
       buffer.putUint8(1); // Axis used
     }
-    buffer.putUint16(to4095(appSettings.channelSettings[i].minValue)); // Min value
-    buffer.putUint16(to4095(appSettings.channelSettings[i].maxValue)); // Max value
+    buffer.putUint16(percentToRaw(appSettings.channelSettings[i].minValue)); // Min value
+    buffer.putUint16(percentToRaw(appSettings.channelSettings[i].maxValue)); // Max value
 
     var channelForSensorDataFusion = -1;
     // Sensor data fusion is disabled now
@@ -57,7 +54,7 @@ Uint8List serializeConfig(AppSettings appSettings) {
     // final expScaling = pow(2, smoothing / 100 * 12) * 16; // 16 is the denominator (4 bits), and 12 bits are used for the time constant (4096 means 4096ms half time for max smoothing)
     // This is a smoother version since the original version is smoothing way too much
     final expScaling = pow(2, smoothing / 200 * 12) * 16;
-    final clamped = expScaling.round().clamp(0, 65536);
+    final clamped = expScaling.round().clamp(0, 65535);
     buffer.putUint16(clamped); // Smoothing
 
     if (inverted) {

@@ -207,4 +207,14 @@ class LanguageDe extends Languages {
   {
     return "Voreinstellung $index";
   }
+
+  @override
+  String get noDeviceFound => "Kein Gerät gefunden";
+
+  @override
+  String boxFirmware(int major, int minor, int revision) =>
+      "Box-Firmware v$major.$minor (Rev. $revision)";
+
+  @override
+  String configuratorVersion(String version) => "Konfigurator $version";
 }

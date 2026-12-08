@@ -9,25 +9,26 @@ import '../usb/config_serialize.dart';
 
 Future<void> activateSettings(BuildContext context, WidgetRef ref) async {
   final lang = Languages.of(context);
-  final usbStatus = ref.read(usbProvider);
- usbStatus.maybeWhen(
-    data: (data) async {
-      data.maybeMap(
-        connected: (usbConn) async {
-          try {
-            final config = serializeConfig(ref.read(settingsProvider));
-            await usbConn.device.sendSerializedConfig(config);
-            print('Config sent');
-            // showOkDialog(
-            //     context, lang.info, lang.ok);
-          } catch (e) {
-            showOkDialog(
-                context, lang.error, lang.errorUploadProfile(e.toString()));
-          }
-        },
-        orElse: () => showOkDialog(context, lang.error, lang.errorNotConnected),
+  final device = ref.read(usbProvider).maybeWhen(
+        data: (data) => data.maybeMap(
+          connected: (usbConn) => usbConn.device,
+          orElse: () => null,
+        ),
+        orElse: () => null,
       );
-    },
-    orElse: () => showOkDialog(context, lang.error, lang.errorNotConnected),
-  );
+  if (device == null) {
+    showOkDialog(context, lang.error, lang.errorNotConnected);
+    return;
+  }
+  try {
+    final config = serializeConfig(ref.read(settingsProvider));
+    // The device serializes this against the raw value polling, so the
+    // upload can not be interleaved with other commands.
+    await device.sendSerializedConfig(config);
+    debugPrint('Config sent');
+  } catch (e) {
+    if (context.mounted) {
+      showOkDialog(context, lang.error, lang.errorUploadProfile(e.toString()));
+    }
+  }
 }

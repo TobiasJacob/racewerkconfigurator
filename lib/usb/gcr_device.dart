@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -40,6 +42,21 @@ enum UsbHidCommands {
   const UsbHidCommands(this.value);
 }
 
+/// Maximum time to wait for the response to a single command.
+const Duration responseTimeout = Duration(seconds: 3);
+
+/// Simple async mutex. Callers are served in FIFO order.
+class _Lock {
+  Future<void> _last = Future.value();
+
+  Future<T> synchronized<T>(Future<T> Function() action) {
+    final previous = _last;
+    final completer = Completer<void>();
+    _last = completer.future;
+    return previous.then((_) => action()).whenComplete(completer.complete);
+  }
+}
+
 /// This is the class to interact with the real USB device.
 class GcrUsbHidDevice {
   late OpenUSBDevice device;
@@ -47,6 +64,11 @@ class GcrUsbHidDevice {
   int joystickvalscounter = 0;
 
   Uint8List simulatedSerializedConfig = Uint8List(0);
+
+  /// Serializes all USB commands (request + response) so that e.g. the
+  /// periodic polling of the raw values can not interleave with a config
+  /// upload.
+  final _Lock _lock = _Lock();
 
   GcrUsbHidDevice();
 
@@ -59,21 +81,53 @@ class GcrUsbHidDevice {
     simulated = false;
   }
 
-  Future<void> close() async {
-    if (!simulated) {
+  Future<void> close() {
+    return _lock.synchronized(() async {
+      if (simulated) {
+        return;
+      }
       simulated = true;
-      await device.close();
+      try {
+        await device.close();
+      } finally {
+        _shutdownIsolate();
+      }
+    });
+  }
+
+  /// dartusbhid runs every opened device in its own isolate, but its close()
+  /// only calls hid_close() and leaves the isolate (and its ReceivePort)
+  /// alive forever. Each reconnect would therefore leak one isolate. Any
+  /// command the isolate does not handle makes it call Isolate.exit(), so we
+  /// send one of those to terminate it.
+  void _shutdownIsolate() {
+    final port = ReceivePort();
+    try {
+      device.commandPort.send(USBIsolateCommand(
+          port.sendPort, USBDeviceCommand.getFeatureReport, null, null));
+    } catch (e) {
+      debugPrint('Error shutting down USB isolate: $e');
+    } finally {
+      port.close();
     }
   }
 
   Future<Uint8List> waitForResponse(UsbHidCommands command) async {
     Uint8List response = Uint8List(0);
     int maxTries = 1000;
+    final stopwatch = Stopwatch()..start();
     while (true) {
-      response = await device.readReport(1000);
-      // debugPrint('Response: $response');
+      if (maxTries <= 0 || stopwatch.elapsed > responseTimeout) {
+        debugPrint('No valid response received');
+        throw Exception('No valid response received');
+      }
+      maxTries--;
+
+      final remaining = responseTimeout - stopwatch.elapsed;
+      response = await device.readReport(
+          max(1, min(remaining.inMilliseconds, 1000)));
       if (response.isEmpty) {
-        debugPrint('Empty response');
+        // Timeout of readReport.
         continue;
       }
 
@@ -86,9 +140,12 @@ class GcrUsbHidDevice {
       } else if (response[0] == HidReportIdDeviceToHost.data.value) {
         // This case has to be handled by the code calling this function.
         // debugPrint('Data: $response');
-        if (response[1] != command.value) {
-          debugPrint('Unexpected command: ${response[1]}');
-          throw Exception('Unexpected command: ${response[1]}');
+        if (response.length < 2 || response[1] != command.value) {
+          // A late answer to an earlier command (e.g. one that timed out).
+          // Drop it and keep waiting for the answer we are interested in.
+          debugPrint('Ignoring response for unexpected command: '
+              '${response.length >= 2 ? response[1] : '-'}');
+          continue;
         }
         return response.sublist(2);
       } else if (response[0] == HidReportIdDeviceToHost.printDebugString.value) {
@@ -97,16 +154,13 @@ class GcrUsbHidDevice {
       } else {
         debugPrint('Unknown response: $response');
       }
-
-      maxTries--;
-      if (maxTries == 0) {
-        debugPrint('No valid response received');
-        throw Exception('No valid response received');
-      }
     }
   }
 
-  Future<FirmwareData> getFirmwareInformation() async {
+  Future<FirmwareData> getFirmwareInformation() =>
+      _lock.synchronized(_getFirmwareInformation);
+
+  Future<FirmwareData> _getFirmwareInformation() async {
     if (simulated) {
       return FirmwareData(DeviceId.unknown, 0, 0, 0);
     }
@@ -128,7 +182,10 @@ class GcrUsbHidDevice {
     return FirmwareData.parse(response);
   }
 
-  Future<Uint8List> sendPing(Uint8List payload) async {
+  Future<Uint8List> sendPing(Uint8List payload) =>
+      _lock.synchronized(() => _sendPing(payload));
+
+  Future<Uint8List> _sendPing(Uint8List payload) async {
     if (simulated) {
       return payload;
     }
@@ -150,7 +207,10 @@ class GcrUsbHidDevice {
     return response;
   }
 
-  Future<Int16List> receiveRawADCValues() async {
+  Future<Int16List> receiveRawADCValues() =>
+      _lock.synchronized(_receiveRawADCValues);
+
+  Future<Int16List> _receiveRawADCValues() async {
     if (simulated) {
       return Int16List(10);
     }
@@ -177,7 +237,12 @@ class GcrUsbHidDevice {
     return adcValues;
   }
   
-  Future<void> sendSerializedConfig(Uint8List serializedConfig) async {
+  /// Uploads the config. The lock is held for the command and all data
+  /// packets, so no other command can be interleaved.
+  Future<void> sendSerializedConfig(Uint8List serializedConfig) =>
+      _lock.synchronized(() => _sendSerializedConfig(serializedConfig));
+
+  Future<void> _sendSerializedConfig(Uint8List serializedConfig) async {
     assert (serializedConfig.length == serializedConfigLength);
     if (simulated) {
       simulatedSerializedConfig = serializedConfig;
@@ -217,7 +282,10 @@ class GcrUsbHidDevice {
     }
   }
 
-  Future<Uint8List> readSerializedConfig() async {
+  Future<Uint8List> readSerializedConfig() =>
+      _lock.synchronized(_readSerializedConfig);
+
+  Future<Uint8List> _readSerializedConfig() async {
     if (simulated) {
       return simulatedSerializedConfig;
     }
